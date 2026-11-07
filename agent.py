@@ -41,6 +41,7 @@ from work_planner.config import (
 )
 from work_planner.domains import DEFAULT_DOMAIN, DOMAIN_KEYS, get_domain
 from work_planner.graph import build_graph, run_agent
+from work_planner.language import AUTO_LANGUAGE, language_name, normalize_language
 from work_planner.llm import (
     build_model,
     format_model_catalog,
@@ -76,6 +77,7 @@ from work_planner.questions import (
 from work_planner.resume import ResumeState, load_resume_state, resolve_resume_path
 
 __all__ = [
+    "AUTO_LANGUAGE",
     "Critique",
     "DEFAULT_DOMAIN",
     "DOMAIN_KEYS",
@@ -95,8 +97,10 @@ __all__ = [
     "build_progress_document",
     "document_status",
     "get_domain",
+    "language_name",
     "load_resume_state",
     "main",
+    "normalize_language",
     "render_markdown",
     "resolve_resume_path",
     "run_agent",
@@ -185,6 +189,7 @@ def build_parser() -> argparse.ArgumentParser:
             "  python agent.py \"Audit a RAG assistant for prompt injection\" --domain ai\n"
             "  python agent.py \"Build a rebalancing checklist for a three-fund portfolio\" --domain finance\n"
             "  python agent.py \"Harden the public API against the OWASP API Top 10\" --domain cybersecurity\n"
+            "  python agent.py \"Organise my B2B invoices\" --lang en\n"
             "  python agent.py --brief-file brief.md --format markdown --skip-research\n"
             "  python agent.py \"Add structured logging\" --output-dir plans\n"
             "  python agent.py --resume latest --max-iterations 2\n"
@@ -284,6 +289,17 @@ def build_parser() -> argparse.ArgumentParser:
             "Domain of the brief: software, ai, finance, or cybersecurity "
             "(default: PLAN_DOMAIN or software; ISSUE_DOMAIN is the "
             "deprecated name of that variable)."
+        ),
+    )
+    parser.add_argument(
+        "--lang",
+        default=None,
+        metavar="LANGUAGE",
+        help=(
+            "Language of the generated plan: 'auto' (same as the brief; the "
+            "default), an ISO 639-1 code such as en or pl, or a language name "
+            "such as English. It can also be set with PLAN_LANGUAGE. On a "
+            "resumed run it overrides the language recorded in the artifact."
         ),
     )
     parser.add_argument(
@@ -389,6 +405,27 @@ def main(argv: list[str] | None = None) -> int:
         except ValueError as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 2
+
+    requested_language = args.lang or os.getenv("PLAN_LANGUAGE")
+    if requested_language:
+        language = normalize_language(requested_language)
+    elif resume is not None:
+        language = resume.language
+    else:
+        language = AUTO_LANGUAGE
+
+    if (
+        resume is not None
+        and language != resume.language
+        and requested_language
+    ):
+        print(
+            f"info: new and revised fields will be written in "
+            f"{language_name(language)}; subtasks that the planner does not "
+            f"revise keep the language of {resume.name}. Use a fresh run or a "
+            "translation pass for a fully consistent artifact.",
+            file=sys.stderr,
+        )
 
     if args.max_iterations < 1:
         print("error: --max-iterations must be at least 1.", file=sys.stderr)
@@ -551,6 +588,7 @@ def main(argv: list[str] | None = None) -> int:
             skip_research=args.skip_research,
             max_retries=args.max_retries,
             domain=domain,
+            language=language,
             reporter=reporter,
             initial_state=initial_state,
         )
@@ -567,6 +605,7 @@ def main(argv: list[str] | None = None) -> int:
             generated_at=generated_at,
             max_research_calls=budget.max_research_calls,
             budget=budget,
+            language=language,
         )
         output_path, output_format = write_output(
             document, output_path, output_format

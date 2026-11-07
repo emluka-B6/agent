@@ -239,6 +239,43 @@ def test_document_stores_the_brief_under_its_own_key() -> None:
     assert "issue" not in document
 
 
+def test_output_records_the_selected_language() -> None:
+    state = plan_state(make_plan())
+    state["language"] = "pl"
+
+    document = build_document(
+        state,
+        provider="openai",
+        model_name="gpt-5-mini",
+        max_iterations=2,
+    )
+
+    assert document["metadata"]["language"] == "pl"
+    assert "**Language:** pl" in render_markdown(document)
+
+
+def test_output_defaults_to_auto_language() -> None:
+    document = plan_document(make_plan())
+
+    assert document["metadata"]["language"] == "auto"
+    assert "**Language:** auto" in render_markdown(document)
+
+
+def test_output_language_argument_overrides_the_state() -> None:
+    state = plan_state(make_plan())
+    state["language"] = "pl"
+
+    document = build_document(
+        state,
+        provider="openai",
+        model_name="gpt-5-mini",
+        max_iterations=2,
+        language="en",
+    )
+
+    assert document["metadata"]["language"] == "en"
+
+
 def test_definition_of_done_renders_as_a_markdown_bullet_list() -> None:
     plan = make_plan(definition_of_done=["Tests pass", "Docs updated"])
 

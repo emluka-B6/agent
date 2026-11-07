@@ -5,6 +5,7 @@ The package is split by responsibility so that the CLI entry point
 
 - :mod:`work_planner.config` - environment loading and shared defaults
 - :mod:`work_planner.domains` - domain profiles and their prompt values
+- :mod:`work_planner.language` - output-language selection and prompt rule
 - :mod:`work_planner.models` - Pydantic schemas and the workflow state
 - :mod:`work_planner.prompts` - shared prompt templates
 - :mod:`work_planner.llm` - chat-model factory and structured-output helpers
@@ -17,6 +18,7 @@ The package is split by responsibility so that the CLI entry point
 - :mod:`work_planner.output` - JSON/Markdown artifact rendering
 - :mod:`work_planner.budget` - cumulative iteration/research budget
 - :mod:`work_planner.resume` - continuing an unfinished run from an artifact
+- :mod:`work_planner.translate` - translating an existing artifact
 """
 
 from work_planner.budget import RunBudget
@@ -28,6 +30,14 @@ from work_planner.domains import (
     get_domain,
 )
 from work_planner.graph import build_graph, run_agent
+from work_planner.language import (
+    AUTO_LANGUAGE,
+    LANGUAGE_NAMES,
+    language_label,
+    language_name,
+    language_rule,
+    normalize_language,
+)
 from work_planner.llm import build_model
 from work_planner.models import (
     Critique,
@@ -53,14 +63,21 @@ from work_planner.resume import (
     load_resume_state,
     resolve_resume_path,
 )
+from work_planner.translate import (
+    TranslationBatch,
+    TranslationItem,
+    translate_document,
+)
 
 __all__ = [
+    "AUTO_LANGUAGE",
     "Critique",
     "DEFAULT_DOMAIN",
     "DOMAIN_KEYS",
     "DOMAINS",
     "DomainProfile",
     "ImplementationPlan",
+    "LANGUAGE_NAMES",
     "OpenQuestion",
     "PlanRevision",
     "ProgressReporter",
@@ -69,6 +86,8 @@ __all__ = [
     "RunBudget",
     "Source",
     "SubTask",
+    "TranslationBatch",
+    "TranslationItem",
     "WorkflowState",
     "build_document",
     "build_graph",
@@ -76,10 +95,15 @@ __all__ = [
     "build_progress_document",
     "document_status",
     "get_domain",
+    "language_label",
+    "language_name",
+    "language_rule",
     "load_resume_state",
+    "normalize_language",
     "render_markdown",
     "resolve_resume_path",
     "run_agent",
+    "translate_document",
     "unique_output_path",
     "write_output",
 ]

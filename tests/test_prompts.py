@@ -246,6 +246,38 @@ def test_prompts_are_cached_and_domain_lookup_is_case_insensitive() -> None:
     )
 
 
+def test_prompts_can_force_an_explicit_output_language() -> None:
+    prompts = prompts_for(DEFAULT_DOMAIN, "en")
+
+    for system_prompt in (
+        prompts.research_system_prompt,
+        prompts.planner_system_prompt,
+        prompts.planner_revision_system_prompt,
+        prompts.critic_system_prompt,
+    ):
+        assert "Write the entire response in English (en)" in system_prompt
+        assert "same language as the brief" not in system_prompt
+
+
+def test_default_prompts_keep_the_auto_language_rule() -> None:
+    assert (
+        "Write in the same language as the brief"
+        in prompts_for(DEFAULT_DOMAIN).planner_system_prompt
+    )
+
+
+def test_prompts_are_cached_per_language() -> None:
+    assert build_prompts("software", "en") is build_prompts("software", "en")
+    assert build_prompts("software", "en") is not build_prompts("software", "pl")
+
+
+def test_cli_exposes_the_language_choice() -> None:
+    parser = build_parser()
+
+    assert parser.parse_args(["Do something"]).lang is None
+    assert parser.parse_args(["Do something", "--lang", "pl"]).lang == "pl"
+
+
 def test_unknown_domains_are_rejected() -> None:
     with pytest.raises(ValueError, match="Unsupported domain"):
         get_domain("medicine")
@@ -320,6 +352,70 @@ def test_planner_node_uses_the_domain_from_state(
     planner_node(state, model=object(), provider="openai", max_retries=1)  # type: ignore[arg-type]
 
     assert expected_role in captured["system"]
+
+
+def test_planner_node_uses_the_language_from_state(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, str] = {}
+
+    def fake_invoke_structured(
+        model: object,
+        schema: type[ImplementationPlan],
+        provider: str,
+        messages: object,
+        label: str,
+        max_retries: int,
+    ) -> ImplementationPlan:
+        captured["system"] = messages[0].content  # type: ignore[index]
+        return make_plan()
+
+    monkeypatch.setattr(nodes_module, "invoke_structured", fake_invoke_structured)
+
+    state: WorkflowState = {
+        "brief": "Do the work",
+        "plan": None,
+        "critique": None,
+        "language": "en",
+    }
+
+    planner_node(state, model=object(), provider="openai", max_retries=1)  # type: ignore[arg-type]
+
+    assert "Write the entire response in English (en)" in captured["system"]
+
+
+def test_run_agent_records_and_inherits_the_output_language(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, object] = {}
+
+    class FakeGraph:
+        def invoke(self, state: WorkflowState) -> WorkflowState:
+            captured.update(state)
+            return state
+
+    monkeypatch.setattr(
+        "work_planner.graph.build_graph", lambda **kwargs: FakeGraph()
+    )
+
+    fresh = run_agent("Do the work", model=object(), language="English")  # type: ignore[arg-type]
+    assert fresh["language"] == "en"
+
+    inherited = run_agent(  # type: ignore[arg-type]
+        "Do the work",
+        model=object(),
+        initial_state={"language": "pl"},
+    )
+    assert inherited["language"] == "pl"
+
+    overridden = run_agent(  # type: ignore[arg-type]
+        "Do the work",
+        model=object(),
+        language="en",
+        initial_state={"language": "pl"},
+    )
+    assert overridden["language"] == "en"
+    assert captured["language"] == "en"
 
 
 def test_output_records_the_selected_domain() -> None:

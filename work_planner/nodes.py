@@ -110,7 +110,7 @@ def research_node(
             research_error = "; ".join(errors)
 
     sources = merge_sources(existing_sources, new_sources)
-    prompts = prompts_for(state.get("domain"))
+    prompts = prompts_for(state.get("domain"), state.get("language"))
     messages = prompts.research.format_messages(
         brief=brief,
         research_questions=format_research_questions(requests),
@@ -169,7 +169,7 @@ def planner_node(
     current_plan = state.get("plan")
     critique = state.get("critique")
 
-    prompts = prompts_for(state.get("domain"))
+    prompts = prompts_for(state.get("domain"), state.get("language"))
     template = (
         prompts.planner if current_plan is None else prompts.planner_revision
     )
@@ -266,7 +266,7 @@ def critic_node(
     previous = state.get("critique")
     evaluations = state.get("evaluations", 0) + 1
 
-    prompts = prompts_for(state.get("domain"))
+    prompts = prompts_for(state.get("domain"), state.get("language"))
     messages = prompts.critic.format_messages(
         brief=state["brief"],
         review_context=_review_context(evaluations, max_iterations),

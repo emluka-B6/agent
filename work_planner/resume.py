@@ -23,6 +23,7 @@ from pydantic import BaseModel, ValidationError
 
 from work_planner.config import DEFAULT_OUTPUT_DIR
 from work_planner.domains import DEFAULT_DOMAIN, get_domain
+from work_planner.language import normalize_language
 from work_planner.models import (
     Critique,
     ImplementationPlan,
@@ -47,6 +48,7 @@ class ResumeState:
     path: Path
     brief: str
     domain: str
+    language: str
     plan: ImplementationPlan
     critique: Critique | None
     research: ResearchSummary | None
@@ -79,6 +81,7 @@ class ResumeState:
         state: WorkflowState = {
             "brief": self.brief,
             "domain": self.domain,
+            "language": self.language,
             "research": self.research,
             "sources": list(self.sources),
             "research_error": self.research_error,
@@ -254,6 +257,7 @@ def load_resume_state(path: Path | str) -> ResumeState:
     metadata = document.get("metadata")
     if not isinstance(metadata, dict):
         metadata = {}
+    language = normalize_language(metadata.get("language"))
     evaluations = _as_count(metadata.get("evaluations"))
     research_calls = _as_count(metadata.get("research_calls"))
     # Older artifacts may have spent more than their recorded cap (for example
@@ -269,6 +273,7 @@ def load_resume_state(path: Path | str) -> ResumeState:
         path=path.resolve(),
         brief=brief,
         domain=domain,
+        language=language,
         plan=plan,
         critique=critique,
         research=research,

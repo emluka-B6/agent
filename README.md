@@ -9,11 +9,13 @@ execution-oriented LLM.
 
 ```text
 agent.py                  CLI entry point (arguments, main, exit codes)
+translate.py              CLI entry point for translating an existing artifact
 viewer.py                 Web viewer entry point (uvicorn launcher)
 work_planner/
   __init__.py             Public re-exports
   config.py               .env loading and shared defaults
   domains.py              Domain profiles and their prompt values
+  language.py             Output-language selection and prompt rule
   models.py               Pydantic schemas and the workflow state
   prompts.py              Shared prompt templates rendered per domain
   llm.py                  Model factory, structured output, retries
@@ -27,6 +29,7 @@ work_planner/
   progress.py             Console progress and partial-artifact persistence
   output.py               JSON and Markdown artifact rendering
   resume.py               Loading a previous artifact to continue a run
+  translate.py            Translating an existing artifact
   web/
     server.py             FastAPI app (list/load/remove/save/export)
     dist/                 Built React assets (generated, gitignored)
@@ -38,6 +41,7 @@ tests/
   test_progress.py        Console progress and partial artifacts
   test_questions.py       Answering open questions on resume
   test_resume.py          Continuing an unfinished run from its artifact
+  test_translate.py       Translating an existing artifact
   test_web.py             API tests for the viewer
   test_workflow.py        Follow-up research routing, budgets, and revisions
 ```
@@ -282,6 +286,62 @@ rendered from the same templates automatically.
 The domain can also be set with the `ISSUE_DOMAIN` environment variable. A
 programmatic caller can pass `domain="finance"` to `run_agent()`.
 
+## Language
+
+By default (`--lang auto`) every prompt ends with "Write in the same language as
+the brief", so an English brief normally produces an English plan. Detection is
+not guaranteed, though: when the brief is written in English but describes a
+country-specific process (for example Polish B2B, ZUS, PIT, or KSeF), the
+domain vocabulary and the web snippets can pull the generated plan into that
+country's language.
+
+Pass `--lang` to make the target explicit. The value is an ISO 639-1 code
+(`en`, `pl`, `de`, ...) or a language name (`English`, `Polish`, ...). The same
+instruction is injected into the research, planner, and critic prompts:
+
+```bash
+python agent.py --brief-file brief.md --lang en
+python agent.py "Organise my B2B invoices" --lang pl
+PLAN_LANGUAGE=en python agent.py --brief-file brief.md
+```
+
+The resolved value is stored in `metadata.language` and restored by `--resume`.
+A resumed run inherits the artifact's language unless `--lang` overrides it.
+Keep in mind that a resumed run applies a revision patch: subtasks the planner
+does not touch keep their original language. Start a fresh run or use
+`translate.py` (below) when every field must be in one language.
+
+English generally tokenizes more efficiently than Polish, so generating in
+English uses fewer output tokens than generating in Polish; a separate
+translation pass also costs a full read and a full write of the plan. Choose the
+language of the final consumer instead of translating by default.
+
+A programmatic caller can pass `language="en"` to `run_agent()`; it accepts the
+same codes and names as `--lang`.
+
+## Translate an existing plan
+
+`translate.py` rewrites every human-readable field of an existing JSON artifact
+and leaves `id`, `depends_on`, `files`, `complexity`, URLs, source snippets, the
+original brief, and the accounting metadata untouched. It is a whole-artifact
+pass, unlike `--resume --lang`, which only translates the subtasks the planner
+revises.
+
+```bash
+python translate.py outputs/output-90a34bf68ba1.json --lang en
+python translate.py outputs/output-90a34bf68ba1.json --lang en --format markdown
+python translate.py outputs/output-90a34bf68ba1.json --lang en \
+  --provider deepseek --model deepseek-v4-pro
+```
+
+The translated file is written to `outputs/output-<hash>.json` (or `.md`) with
+`metadata.language`, `metadata.translated_from`, `metadata.translated_at`,
+`metadata.translation_provider`, and `metadata.translation_model`. The source
+artifact is never overwritten. Only JSON artifacts can be translated; the
+Markdown file is a report. The command uses the same provider/model allow-list
+and API key environment variables as `agent.py`, and `--lang auto` is rejected
+because there is no brief to detect a language from.
+
 ## Setup
 
 ```bash
@@ -342,6 +402,13 @@ python agent.py "Add rate limiting" --model gpt-5.1
 python agent.py "Audit a RAG assistant for prompt injection" --domain ai
 python agent.py "Build a rebalancing checklist for a three-fund portfolio" --domain finance
 python agent.py "Harden the public API against the OWASP API Top 10" --domain cybersecurity
+
+# Choose the language of the generated plan (auto = same as the brief)
+python agent.py --brief-file brief.md --lang en
+python agent.py "Organise my B2B invoices" --lang pl
+
+# Translate an existing artifact, preserving ids and structure
+python translate.py outputs/output-90a34bf68ba1.json --lang en
 
 # Control planner-triggered follow-up research (2 = initial pass + one follow-up)
 python agent.py "Add rate limiting" --max-research-calls 2
@@ -551,6 +618,7 @@ The default JSON artifact contains:
   "metadata": {
     "provider": "openai",
     "model": "gpt-5-mini",
+    "language": "auto",
     "evaluations": 1,
     "max_iterations": 2,
     "iterations_this_run": 1,

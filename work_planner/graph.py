@@ -15,6 +15,7 @@ from work_planner.config import (
     DEFAULT_MAX_SEARCH_RESULTS,
 )
 from work_planner.domains import DEFAULT_DOMAIN, get_domain
+from work_planner.language import AUTO_LANGUAGE, normalize_language
 from work_planner.models import WorkflowState
 from work_planner.nodes import (
     critic_node,
@@ -142,6 +143,7 @@ def run_agent(
     skip_research: bool = False,
     max_retries: int = DEFAULT_MAX_RETRIES,
     domain: str = DEFAULT_DOMAIN,
+    language: str | None = None,
     reporter: ProgressReporter | None = None,
     max_research_calls: int = DEFAULT_MAX_RESEARCH_CALLS,
     initial_state: WorkflowState | None = None,
@@ -156,11 +158,22 @@ def run_agent(
     continue a previous artifact: the restored plan makes the graph start at the
     planner, and the restored counters make ``max_iterations`` and
     ``max_research_calls`` cumulative across chained runs.
+
+    ``language`` selects the language of every generated field. ``None`` keeps
+    the language recorded in ``initial_state`` (a resumed artifact), falling
+    back to ``auto`` ("same as the brief"); any other value overrides it.
     """
     profile = get_domain(domain)
     brief = brief.strip()
     if not brief:
         raise ValueError("The brief must not be empty.")
+
+    requested_language = (
+        language
+        if language is not None
+        else (initial_state or {}).get("language", AUTO_LANGUAGE)
+    )
+    resolved_language = normalize_language(requested_language)
 
     graph = build_graph(
         model=model,
@@ -176,6 +189,7 @@ def run_agent(
     state: WorkflowState = {
         "brief": brief,
         "domain": profile.key,
+        "language": resolved_language,
         "research": None,
         "sources": [],
         "research_error": None,
@@ -190,6 +204,7 @@ def run_agent(
         state.update(initial_state)
         state["brief"] = brief
         state["domain"] = profile.key
+        state["language"] = resolved_language
     if reporter is not None:
         reporter.workflow_started(brief)
     try:

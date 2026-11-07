@@ -24,6 +24,7 @@ from work_planner.config import (
     TARGET_IMPLEMENTATION_PROMPT_CHARS,
 )
 from work_planner.domains import DEFAULT_DOMAIN, get_domain, prompt_values
+from work_planner.language import AUTO_LANGUAGE, language_rule
 
 RESEARCH_SYSTEM_TEMPLATE = Template(
     """You are a $research_role acting as a research agent.
@@ -39,7 +40,7 @@ Rules:
 - Put anything that is not supported by the snippets in assumptions.
 - If snippets are missing or irrelevant, state that in assumptions and rely only on well-known $practice_label.
 - Be concise and $research_style.
-- Write in the same language as the brief.$research_rules"""
+- $language_rule$research_rules"""
 )
 
 _PLANNER_RULES = """You are a $planner_role creating $planner_objective.
@@ -83,7 +84,7 @@ Revision mode:
 - Change only what the critique or the new research requires.
 """
 
-_PLANNER_LANGUAGE_RULE = "- Write in the same language as the brief.$planner_rules"
+_PLANNER_LANGUAGE_RULE = "- $language_rule$planner_rules"
 
 PLANNER_SYSTEM_TEMPLATE = Template(_PLANNER_RULES + _PLANNER_LANGUAGE_RULE)
 
@@ -111,7 +112,7 @@ Blocking issues must be concrete and actionable: name the affected subtask ids a
 If a previous review is supplied, confirm that every earlier blocking issue is resolved and report any regression.
 If a blocking issue depends on facts that are missing from the research summary, say so explicitly so the planner can request more research.
 Do not block on stylistic preferences or wording; block only when the plan cannot be executed as written.
-Write in the same language as the brief."""
+$language_rule"""
 )
 
 
@@ -130,8 +131,15 @@ class PromptSet:
 
 
 @lru_cache(maxsize=None)
-def build_prompts(domain: str = DEFAULT_DOMAIN) -> PromptSet:
-    """Render the shared templates for ``domain`` (cached per domain key)."""
+def build_prompts(
+    domain: str = DEFAULT_DOMAIN, language: str | None = AUTO_LANGUAGE
+) -> PromptSet:
+    """Render the shared templates for ``domain`` in ``language``.
+
+    The result is cached per domain and language. ``language="auto"`` keeps the
+    model on the language of the brief; an explicit code (or language name)
+    injects a stronger instruction into all three system prompts.
+    """
     values = prompt_values(get_domain(domain))
     # Workflow-wide values that are not domain specific but must be substituted
     # into the same templates so every domain keeps an identical contract.
@@ -141,6 +149,7 @@ def build_prompts(domain: str = DEFAULT_DOMAIN) -> PromptSet:
             "implementation_prompt_budget": (
                 f"{TARGET_IMPLEMENTATION_PROMPT_CHARS:,}"
             ),
+            "language_rule": language_rule(language),
         }
     )
     research_system_prompt = RESEARCH_SYSTEM_TEMPLATE.substitute(**values)
@@ -214,9 +223,13 @@ def build_prompts(domain: str = DEFAULT_DOMAIN) -> PromptSet:
     )
 
 
-def prompts_for(domain: str | None) -> PromptSet:
-    """Return the prompt set for ``domain``, falling back to the default."""
-    return build_prompts(domain or DEFAULT_DOMAIN)
+def prompts_for(domain: str | None, language: str | None = AUTO_LANGUAGE) -> PromptSet:
+    """Return the prompt set for ``domain`` and ``language``.
+
+    ``domain`` falls back to the default domain; ``language`` falls back to
+    ``auto`` (the language of the brief).
+    """
+    return build_prompts(domain or DEFAULT_DOMAIN, language)
 
 
 # Software defaults kept under their historical names.

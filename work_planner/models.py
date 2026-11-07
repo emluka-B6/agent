@@ -297,6 +297,7 @@ class WorkflowState(TypedDict, total=False):
 
     brief: str
     domain: str
+    language: str
     research: ResearchSummary | None
     sources: list[Source]
     research_error: str | None

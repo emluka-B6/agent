@@ -173,6 +173,27 @@ def test_resumed_state_keeps_the_starting_point_of_the_workflow(
     assert state["approved"] is False
 
 
+def test_load_resume_state_restores_the_output_language(tmp_path: Path) -> None:
+    document = artifact_document()
+    document["metadata"]["language"] = "pl"
+    path = tmp_path / "output-language.json"
+    path.write_text(json.dumps(document), encoding="utf-8")
+
+    resume = load_resume_state(path)
+
+    assert resume.language == "pl"
+    assert resume.as_initial_state()["language"] == "pl"
+
+
+def test_load_resume_state_defaults_old_artifacts_to_auto_language(
+    tmp_path: Path,
+) -> None:
+    resume = load_resume_state(write_artifact(tmp_path))
+
+    assert resume.language == "auto"
+    assert resume.as_initial_state()["language"] == "auto"
+
+
 def test_load_resume_state_counts_a_chained_artifact(tmp_path: Path) -> None:
     document = artifact_document()
     document["metadata"].update({"runs": 3})
@@ -648,14 +669,91 @@ def install_fake_run_agent(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         state = dict(kwargs["initial_state"] or {})
         state["brief"] = kwargs["brief"]
         state["domain"] = "software"
+        state["language"] = (
+            kwargs.get("language") or state.get("language") or "auto"
+        )
         state["evaluations"] = kwargs["max_iterations"]
         state["approved"] = False
         return state  # type: ignore[return-value]
 
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.delenv("PLAN_LANGUAGE", raising=False)
     monkeypatch.setattr("agent.build_model", lambda provider, model: object())
     monkeypatch.setattr("agent.run_agent", fake_run_agent)
     return captured
+
+
+def test_cli_inherits_the_language_of_a_resumed_artifact(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from agent import main
+
+    document = artifact_document(open_questions=[open_question()])
+    document["metadata"]["language"] = "pl"
+    path = tmp_path / "output-abc123def456.json"
+    path.write_text(json.dumps(document), encoding="utf-8")
+    captured = install_fake_run_agent(monkeypatch)
+
+    exit_code = main(
+        [
+            "--resume",
+            str(path),
+            "--max-iterations",
+            "1",
+            "--skip-research",
+            "--skip-questions",
+            "--output-dir",
+            str(tmp_path),
+        ]
+    )
+
+    captured_io = capsys.readouterr()
+    assert exit_code == 0
+    assert captured["language"] == "pl"
+    output_path = Path(captured_io.out.strip())
+    assert json.loads(output_path.read_text(encoding="utf-8"))["metadata"][
+        "language"
+    ] == "pl"
+
+
+def test_cli_overrides_the_language_of_a_resumed_artifact(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from agent import main
+
+    document = artifact_document(open_questions=[open_question()])
+    document["metadata"]["language"] = "pl"
+    path = tmp_path / "output-abc123def456.json"
+    path.write_text(json.dumps(document), encoding="utf-8")
+    captured = install_fake_run_agent(monkeypatch)
+
+    exit_code = main(
+        [
+            "--resume",
+            str(path),
+            "--max-iterations",
+            "1",
+            "--skip-research",
+            "--skip-questions",
+            "--lang",
+            "en",
+            "--output-dir",
+            str(tmp_path),
+        ]
+    )
+
+    captured_io = capsys.readouterr()
+    assert exit_code == 0
+    assert captured["language"] == "en"
+    assert "English" in captured_io.err
+    output_path = Path(captured_io.out.strip())
+    assert json.loads(output_path.read_text(encoding="utf-8"))["metadata"][
+        "language"
+    ] == "en"
 
 
 def resume_with_questions(

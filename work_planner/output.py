@@ -15,6 +15,7 @@ from typing import Any
 from work_planner.budget import RunBudget
 from work_planner.config import DEFAULT_MAX_RESEARCH_CALLS, DEFAULT_OUTPUT_DIR
 from work_planner.domains import DEFAULT_DOMAIN
+from work_planner.language import AUTO_LANGUAGE, normalize_language
 from work_planner.models import WorkflowState
 
 #: Prefix and suffix used for automatically generated artifact names.
@@ -147,6 +148,7 @@ def build_document(
     generated_at: str | None = None,
     max_research_calls: int = DEFAULT_MAX_RESEARCH_CALLS,
     budget: RunBudget | None = None,
+    language: str | None = None,
 ) -> dict[str, Any]:
     """Build the serializable artifact written to the output file.
 
@@ -154,6 +156,10 @@ def build_document(
     may continue an earlier artifact. When it is given it supersedes
     ``max_iterations`` and ``max_research_calls`` and adds the totals a chained
     run needs (``runs``, ``resumed_from``, and the per-run counters).
+
+    ``language`` records the language of the generated fields in
+    ``metadata.language``. When it is omitted, the value from the workflow state
+    is used, falling back to ``auto`` (the language of the brief).
     """
     plan = state.get("plan")
     if plan is None:
@@ -163,6 +169,9 @@ def build_document(
     plan_data = plan.model_dump()
     critique = state.get("critique")
     research = state.get("research")
+    resolved_language = normalize_language(
+        language if language is not None else state.get("language")
+    )
 
     document = {
         "brief": state.get("brief", ""),
@@ -184,6 +193,7 @@ def build_document(
         "metadata": {
             "provider": provider,
             "model": model_name,
+            "language": resolved_language,
             **run_budget.to_metadata(
                 state.get("evaluations", 0), state.get("research_calls", 0)
             ),
@@ -204,6 +214,7 @@ def build_progress_document(
     generated_at: str | None = None,
     max_research_calls: int = DEFAULT_MAX_RESEARCH_CALLS,
     budget: RunBudget | None = None,
+    language: str | None = None,
 ) -> dict[str, Any]:
     """Build a partial artifact for an in-progress workflow.
 
@@ -218,6 +229,9 @@ def build_progress_document(
     research = _dump_model(state.get("research"))
     subtasks = list(plan_data.get("subtasks") or [])
     completed = list(completed_stages)
+    resolved_language = normalize_language(
+        language if language is not None else state.get("language")
+    )
 
     document = {
         "brief": state.get("brief", ""),
@@ -241,6 +255,7 @@ def build_progress_document(
         "metadata": {
             "provider": provider,
             "model": model_name,
+            "language": resolved_language,
             **run_budget.to_metadata(
                 state.get("evaluations", 0), state.get("research_calls", 0)
             ),
@@ -267,6 +282,8 @@ def render_markdown(document: dict[str, Any]) -> str:
         f"**Status:** {document['status']}",
         f"**Approved:** {'yes' if document['approved'] else 'no'}",
         f"**Domain:** {document.get('domain', DEFAULT_DOMAIN)}",
+        "**Language:** "
+        f"{(document.get('metadata') or {}).get('language', AUTO_LANGUAGE)}",
         "",
         "## Brief",
         "",
