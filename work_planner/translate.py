@@ -16,9 +16,12 @@ from __future__ import annotations
 
 import copy
 import json
+import sys
+import time
 from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, TextIO
 
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.prompts import ChatPromptTemplate
@@ -72,6 +75,135 @@ class TranslationBatch(BaseModel):
         default_factory=list,
         description="One item per input key, in the same order.",
     )
+
+
+def _duration(seconds: float) -> str:
+    """Render a short elapsed time such as ``1m 4s`` or ``12.3s``."""
+    if seconds >= 60:
+        minutes, remainder = divmod(seconds, 60)
+        return f"{int(minutes)}m {remainder:.0f}s"
+    return f"{seconds:.1f}s"
+
+
+def _key_preview(keys: Iterable[str], limit: int = 5) -> str:
+    """Return a short comma-separated preview of ``keys``."""
+    listed = list(keys)
+    preview = ", ".join(listed[:limit])
+    hidden = len(listed) - limit
+    if hidden > 0:
+        preview += f", ... (+{hidden} more)"
+    return preview
+
+
+def _plural(count: int, singular: str, plural: str | None = None) -> str:
+    """Return ``count`` followed by the matching singular or plural noun."""
+    noun = singular if count == 1 else (plural or f"{singular}s")
+    return f"{count} {noun}"
+
+
+@dataclass
+class TranslationReporter:
+    """Print translation progress to a console stream.
+
+    Translation runs one LLM call per batch, so a correct run can stay silent
+    for a minute or two. The reporter announces every batch before the call and
+    its duration afterwards, which distinguishes "still translating" from a
+    hung process.
+
+    All output goes to stderr by default so stdout stays reserved for the
+    output path printed by ``translate.py``. ``stream`` is optional and is
+    resolved at call time, which keeps test capture working as expected.
+    """
+
+    stream: TextIO | None = None
+
+    def _emit(self, message: str) -> None:
+        print(message, file=self.stream or sys.stderr, flush=True)
+
+    def started(
+        self,
+        *,
+        values: int,
+        batches: int,
+        language: str,
+        provider: str,
+        model_name: str | None,
+    ) -> None:
+        model = f", model={model_name}" if model_name else ""
+        self._emit(
+            f"[translation] translating {_plural(values, 'value')} into "
+            f"{language_label(language)} in "
+            f"{_plural(batches, 'batch', 'batches')} "
+            f"(provider={provider}{model})..."
+        )
+
+    def nothing_to_translate(self) -> None:
+        self._emit(
+            "[translation] no translatable fields found; copying the "
+            "artifact as-is."
+        )
+
+    def batch_started(
+        self,
+        index: int,
+        total: int,
+        values: int,
+        chars: int,
+        keys: list[str],
+    ) -> None:
+        self._emit(
+            f"[translation] batch {index}/{total}: translating "
+            f"{_plural(values, 'value')}, {chars:,} chars | "
+            f"keys: {_key_preview(keys)}"
+        )
+
+    def batch_finished(
+        self,
+        index: int,
+        total: int,
+        translated: int,
+        expected: int,
+        elapsed: float,
+    ) -> None:
+        detail = f"{translated}/{expected} values"
+        missing = expected - translated
+        if missing > 0:
+            detail += (
+                f", {_plural(missing, 'value')} kept in source language"
+            )
+        self._emit(
+            f"[translation] batch {index}/{total}: done in "
+            f"{_duration(elapsed)} | {detail}"
+        )
+
+    def batch_failed(self, index: int, total: int, elapsed: float) -> None:
+        self._emit(
+            f"[translation] batch {index}/{total}: failed after "
+            f"{_duration(elapsed)}"
+        )
+
+    def finished(
+        self,
+        *,
+        translated: int,
+        total: int,
+        missing_keys: list[str],
+        elapsed: float,
+    ) -> None:
+        detail = (
+            f"translated {translated}/{total} values in {_duration(elapsed)}"
+        )
+        if missing_keys:
+            detail += (
+                f" | {_plural(len(missing_keys), 'value')} kept in source "
+                "language"
+            )
+        self._emit(f"[translation] finished: {detail}")
+        if missing_keys:
+            self._emit(
+                "[translation] kept original text for: "
+                f"{_key_preview(missing_keys, limit=10)}"
+            )
 
 
 def _as_list(value: Any) -> list[Any]:
@@ -246,6 +378,7 @@ def translate_document(
     source_name: str | None = None,
     model_name: str | None = None,
     translated_at: str | None = None,
+    stream: TextIO | None = None,
 ) -> dict[str, Any]:
     """Return a translated copy of a planning artifact.
 
@@ -257,6 +390,10 @@ def translate_document(
 
     ``language`` must be a concrete language; ``auto`` is rejected because
     there is no brief to detect a language from.
+
+    Progress is printed to ``stream`` (stderr by default): the planned field and
+    batch counts, the keys of every batch, each batch's duration, and any field
+    that kept its source text.
     """
     if not isinstance(document, dict):
         raise ValueError("the artifact must be a JSON object.")
@@ -270,17 +407,65 @@ def translate_document(
 
     translated_document = copy.deepcopy(document)
     fields = _translatable_fields(document)
+    batches = list(_batches(fields))
+    reporter = TranslationReporter(stream=stream)
+
+    if batches:
+        reporter.started(
+            values=len(fields),
+            batches=len(batches),
+            language=target_language,
+            provider=provider,
+            model_name=model_name,
+        )
+    else:
+        reporter.nothing_to_translate()
 
     translations: dict[str, str] = {}
-    for batch_fields in _batches(fields):
-        translations.update(
-            _translate_batch(
+    translation_started_at = time.monotonic()
+    for index, batch_fields in enumerate(batches, start=1):
+        keys = [_path_key(path) for path, _text in batch_fields]
+        reporter.batch_started(
+            index,
+            len(batches),
+            len(batch_fields),
+            sum(len(text) for _path, text in batch_fields),
+            keys,
+        )
+        batch_started_at = time.monotonic()
+        try:
+            batch_translations = _translate_batch(
                 model,
                 provider,
                 target_language,
                 batch_fields,
                 max_retries,
             )
+        except Exception:
+            reporter.batch_failed(
+                index, len(batches), time.monotonic() - batch_started_at
+            )
+            raise
+        translations.update(batch_translations)
+        reporter.batch_finished(
+            index,
+            len(batches),
+            sum(1 for key in keys if key in batch_translations),
+            len(batch_fields),
+            time.monotonic() - batch_started_at,
+        )
+
+    if fields:
+        missing_keys = [
+            _path_key(path)
+            for path, _original_text in fields
+            if not translations.get(_path_key(path), "").strip()
+        ]
+        reporter.finished(
+            translated=len(fields) - len(missing_keys),
+            total=len(fields),
+            missing_keys=missing_keys,
+            elapsed=time.monotonic() - translation_started_at,
         )
 
     if fields and not translations:

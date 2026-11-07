@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 from pathlib import Path
 from typing import Any
@@ -284,6 +285,92 @@ def test_translate_document_handles_legacy_string_questions(
     assert translated["open_questions"] == ["EN:Która baza?"]
 
 
+def test_translate_document_reports_batch_progress(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(translate_module, "TRANSLATION_BATCH_CHARS", 40)
+    install_fake_translator(monkeypatch)
+    stream = io.StringIO()
+
+    translate_document(
+        make_artifact(),
+        model=object(),  # type: ignore[arg-type]
+        provider="openai",
+        language="en",
+        model_name="gpt-5-mini",
+        stream=stream,
+    )
+
+    progress = stream.getvalue()
+    assert "[translation] translating" in progress
+    assert "into English (en)" in progress
+    assert "(provider=openai, model=gpt-5-mini)" in progress
+    assert "batch 1/" in progress
+    assert "keys: summary" in progress
+    assert " done in " in progress
+    assert "[translation] finished:" in progress
+    assert "kept in source language" not in progress
+
+
+def test_translate_document_reports_fields_kept_in_source_language(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    install_fake_translator(monkeypatch, only_keys={"summary"})
+    stream = io.StringIO()
+
+    translate_document(
+        make_artifact(),
+        model=object(),  # type: ignore[arg-type]
+        provider="openai",
+        language="en",
+        stream=stream,
+    )
+
+    progress = stream.getvalue()
+    assert "kept in source language" in progress
+    assert "kept original text for: assumptions.0" in progress
+
+
+def test_translate_document_reports_a_failed_batch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fake_invoke_structured(*args: object, **kwargs: object) -> object:
+        raise RuntimeError("provider exploded")
+
+    monkeypatch.setattr(
+        translate_module, "invoke_structured", fake_invoke_structured
+    )
+    stream = io.StringIO()
+
+    with pytest.raises(RuntimeError, match="provider exploded"):
+        translate_document(
+            make_artifact(),
+            model=object(),  # type: ignore[arg-type]
+            provider="openai",
+            language="en",
+            stream=stream,
+        )
+
+    progress = stream.getvalue()
+    assert "batch 1/1: failed after" in progress
+    assert "[translation] finished:" not in progress
+
+
+def test_translate_document_reports_when_nothing_is_translatable() -> None:
+    stream = io.StringIO()
+
+    translated = translate_document(
+        {"brief": "Zrób to", "subtasks": []},
+        model=object(),  # type: ignore[arg-type]
+        provider="openai",
+        language="en",
+        stream=stream,
+    )
+
+    assert "no translatable fields found" in stream.getvalue()
+    assert translated["metadata"]["language"] == "en"
+
+
 def test_translation_prompt_names_the_target_language(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -352,6 +439,8 @@ def test_cli_writes_a_translated_artifact(
 
     captured = capsys.readouterr()
     assert exit_code == 0
+    assert "[translation] batch 1/" in captured.err
+    assert "[translation] finished:" in captured.err
     output_path = Path(captured.out.strip())
     assert output_path.exists()
     translated = json.loads(output_path.read_text(encoding="utf-8"))

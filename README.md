@@ -342,6 +342,13 @@ Markdown file is a report. The command uses the same provider/model allow-list
 and API key environment variables as `agent.py`, and `--lang auto` is rejected
 because there is no brief to detect a language from.
 
+Translation runs one model call per batch, so a correct run can stay quiet for a
+minute or two. To make that wait visible, `translate.py` prints `[translation]`
+progress lines to stderr: how many fields and batches were planned, which keys
+each batch covers, how long every batch took, and which fields kept their source
+text because the model omitted them. stdout stays reserved for the final output
+path, so scripts can keep using `$(python translate.py ...)`.
+
 ## Setup
 
 ```bash
