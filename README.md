@@ -366,6 +366,11 @@ adapter, clone `llm_research` alongside this repository, run
 `TAVILY_SEARCH_BACKEND=requests`. This switches only the search call, not the
 model backend or the planner's structured synthesis.
 
+For Parallel through LangChain, install the shared package from a sibling
+checkout with `python -m pip install -e '../llm_research[parallel-langchain]'`.
+Set `AGENT_WEB_SEARCH_PROVIDER=parallel` and `PARALLEL_API_KEY`. Tavily remains
+the default, and `TAVILY_SEARCH_BACKEND` applies only to Tavily.
+
 To switch research synthesis to HTTP, install the pinned shared dependency
 with `python -m pip install -r requirements-research.txt`, then set
 `RESEARCH_LLM_BACKEND=requests` and select an OpenAI model that supports

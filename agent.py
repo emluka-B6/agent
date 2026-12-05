@@ -491,8 +491,19 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     search_client = None
+    search_provider = os.getenv("AGENT_WEB_SEARCH_PROVIDER", "tavily")
     if args.skip_research:
         print("info: web research is disabled.", file=sys.stderr)
+    elif search_provider == "parallel":
+        try:
+            from llm_research.langchain_adapters import ParallelLangChainSearch
+
+            search_client = ParallelLangChainSearch(args.max_search_results)
+        except Exception as exc:  # noqa: BLE001 - research is best-effort
+            print(f"warning: could not initialize Parallel search: {exc}", file=sys.stderr)
+    elif search_provider != "tavily":
+        print("error: AGENT_WEB_SEARCH_PROVIDER must be tavily or parallel", file=sys.stderr)
+        return 2
     elif not os.getenv("TAVILY_API_KEY"):
         print(
             "warning: TAVILY_API_KEY is not set; continuing without web research.",
