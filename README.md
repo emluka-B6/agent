@@ -360,6 +360,12 @@ cp .env.example .env
 # Edit .env and add OPENAI_API_KEY and TAVILY_API_KEY
 ```
 
+To use the shared HTTP search adapter instead of the default LangChain Tavily
+adapter, clone `llm_research` alongside this repository, run
+`python -m pip install -e ../llm_research` from this repository root, and set
+`TAVILY_SEARCH_BACKEND=requests`. This switches only the search call, not the
+model backend or the planner's structured synthesis.
+
 `TAVILY_API_KEY` is optional. Without it, the agent continues without web
 research and records that limitation in the output.
 

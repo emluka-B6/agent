@@ -486,7 +486,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: could not create the chat model: {exc}", file=sys.stderr)
         return 2
 
-    search_client: TavilySearch | None = None
+    search_client = None
     if args.skip_research:
         print("info: web research is disabled.", file=sys.stderr)
     elif not os.getenv("TAVILY_API_KEY"):
@@ -496,10 +496,18 @@ def main(argv: list[str] | None = None) -> int:
         )
     else:
         try:
-            search_client = TavilySearch(
-                max_results=args.max_search_results,
-                search_depth="basic",
-            )
+            search_backend = os.getenv("TAVILY_SEARCH_BACKEND", "langchain")
+            if search_backend == "requests":
+                from llm_research.tavily_search import TavilyHttpSearch
+
+                search_client = TavilyHttpSearch(args.max_search_results)
+            elif search_backend == "langchain":
+                search_client = TavilySearch(
+                    max_results=args.max_search_results,
+                    search_depth="basic",
+                )
+            else:
+                raise ValueError("TAVILY_SEARCH_BACKEND must be langchain or requests")
         except Exception as exc:  # noqa: BLE001 - research is best-effort
             print(
                 f"warning: could not initialize web search: {exc}. "
