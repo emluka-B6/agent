@@ -366,6 +366,11 @@ adapter, clone `llm_research` alongside this repository, run
 `TAVILY_SEARCH_BACKEND=requests`. This switches only the search call, not the
 model backend or the planner's structured synthesis.
 
+Both Tavily and Parallel use the shared search factory. For the default Tavily
+LangChain path, install `python -m pip install -e '../llm_research[tavily-langchain]'`
+from this checkout, or install the shared package alongside the dependencies
+already listed in `requirements.txt`.
+
 For Parallel through LangChain, install the shared package from a sibling
 checkout with `python -m pip install -e '../llm_research[parallel-langchain]'`.
 Set `AGENT_WEB_SEARCH_PROVIDER=parallel` and `PARALLEL_API_KEY`. Tavily remains

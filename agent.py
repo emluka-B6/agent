@@ -28,8 +28,6 @@ from collections.abc import Iterable
 from datetime import datetime, timezone
 from pathlib import Path
 
-from langchain_tavily import TavilySearch
-
 from work_planner.budget import RunBudget
 from work_planner.config import (
     DEFAULT_MAX_ITERATIONS,
@@ -494,35 +492,22 @@ def main(argv: list[str] | None = None) -> int:
     search_provider = os.getenv("AGENT_WEB_SEARCH_PROVIDER", "tavily")
     if args.skip_research:
         print("info: web research is disabled.", file=sys.stderr)
-    elif search_provider == "parallel":
-        try:
-            from llm_research.langchain_adapters import ParallelLangChainSearch
-
-            search_client = ParallelLangChainSearch(args.max_search_results)
-        except Exception as exc:  # noqa: BLE001 - research is best-effort
-            print(f"warning: could not initialize Parallel search: {exc}", file=sys.stderr)
-    elif search_provider != "tavily":
+    elif search_provider not in {"tavily", "parallel"}:
         print("error: AGENT_WEB_SEARCH_PROVIDER must be tavily or parallel", file=sys.stderr)
         return 2
-    elif not os.getenv("TAVILY_API_KEY"):
+    elif not os.getenv(f"{search_provider.upper()}_API_KEY"):
         print(
-            "warning: TAVILY_API_KEY is not set; continuing without web research.",
+            f"warning: {search_provider.upper()}_API_KEY is not set; continuing without web research.",
             file=sys.stderr,
         )
     else:
         try:
-            search_backend = os.getenv("TAVILY_SEARCH_BACKEND", "langchain")
-            if search_backend == "requests":
-                from llm_research.tavily_search import TavilyHttpSearch
+            from llm_research.search_clients import build_search_client
 
-                search_client = TavilyHttpSearch(args.max_search_results)
-            elif search_backend == "langchain":
-                search_client = TavilySearch(
-                    max_results=args.max_search_results,
-                    search_depth="basic",
-                )
-            else:
-                raise ValueError("TAVILY_SEARCH_BACKEND must be langchain or requests")
+            search_backend = os.getenv(f"{search_provider.upper()}_SEARCH_BACKEND", "langchain")
+            search_client = build_search_client(
+                search_provider, backend=search_backend, max_results=args.max_search_results,
+            )
         except Exception as exc:  # noqa: BLE001 - research is best-effort
             print(
                 f"warning: could not initialize web search: {exc}. "
