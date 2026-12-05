@@ -41,6 +41,7 @@ from work_planner.config import (
 )
 from work_planner.domains import DEFAULT_DOMAIN, DOMAIN_KEYS, get_domain
 from work_planner.graph import build_graph, run_agent
+from work_planner.research_http import build_research_http
 from work_planner.language import AUTO_LANGUAGE, language_name, normalize_language
 from work_planner.llm import (
     build_model,
@@ -482,6 +483,9 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         model = build_model(provider, model_name)
+        research_http = build_research_http(
+            os.getenv("RESEARCH_LLM_BACKEND", "langchain"), provider, model_name
+        )
     except Exception as exc:  # noqa: BLE001 - configuration errors are user-facing
         print(f"error: could not create the chat model: {exc}", file=sys.stderr)
         return 2
@@ -599,6 +603,7 @@ def main(argv: list[str] | None = None) -> int:
             language=language,
             reporter=reporter,
             initial_state=initial_state,
+            research_http=research_http,
         )
     except Exception as exc:  # noqa: BLE001 - report agent failures cleanly
         print(f"error: agent failed: {exc}", file=sys.stderr)

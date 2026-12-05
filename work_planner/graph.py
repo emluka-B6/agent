@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from work_planner.research_http import OpenAIResearchHttp
+
 from collections.abc import Callable
 from typing import Any, cast
 
@@ -38,6 +40,7 @@ def build_graph(
     max_retries: int = DEFAULT_MAX_RETRIES,
     reporter: ProgressReporter | None = None,
     max_research_calls: int = DEFAULT_MAX_RESEARCH_CALLS,
+    research_http: OpenAIResearchHttp | None = None,
 ) -> Any:
     """Build and compile the research -> planner -> critic workflow.
 
@@ -65,6 +68,7 @@ def build_graph(
             max_search_results=max_search_results,
             skip_research=skip_research,
             max_retries=max_retries,
+            **({"research_http": research_http} if research_http is not None else {}),
         )
 
     def planner(state: WorkflowState) -> dict[str, Any]:
@@ -147,6 +151,7 @@ def run_agent(
     reporter: ProgressReporter | None = None,
     max_research_calls: int = DEFAULT_MAX_RESEARCH_CALLS,
     initial_state: WorkflowState | None = None,
+    research_http: OpenAIResearchHttp | None = None,
 ) -> WorkflowState:
     """Run the workflow and return its final state.
 
@@ -179,6 +184,7 @@ def run_agent(
         model=model,
         provider=provider,
         search_client=search_client,
+        research_http=research_http,
         max_iterations=max_iterations,
         max_research_calls=max_research_calls,
         max_search_results=max_search_results,

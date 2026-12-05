@@ -23,6 +23,7 @@ from work_planner.models import (
 )
 from work_planner.plan_editor import RemovalError, apply_revision
 from work_planner.plan_repair import normalize_plan, plan_warnings
+from work_planner.research_http import OpenAIResearchHttp
 from work_planner.prompts import prompts_for
 from work_planner.questions import format_answers
 from work_planner.research import (
@@ -69,6 +70,7 @@ def research_node(
     max_search_results: int,
     skip_research: bool,
     max_retries: int,
+    research_http: OpenAIResearchHttp | None = None,
 ) -> dict[str, Any]:
     """Collect web evidence and condense it into a ResearchSummary.
 
@@ -118,14 +120,13 @@ def research_node(
         research_data=format_sources_for_prompt(new_sources),
         research_error=research_error or "none",
     )
-    raw_summary = invoke_structured(
-        model,
-        ResearchSummary,
-        provider,
-        messages,
-        "research synthesis",
-        max_retries,
-    )
+    if research_http is None:
+        raw_summary = invoke_structured(
+            model, ResearchSummary, provider, messages, "research synthesis", max_retries
+        )
+    else:
+        # One explicit HTTP call: do not retry or switch transports on failure.
+        raw_summary = research_http.invoke(messages)
     summary = as_model(ResearchSummary, raw_summary)
 
     return {

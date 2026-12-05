@@ -366,6 +366,15 @@ adapter, clone `llm_research` alongside this repository, run
 `TAVILY_SEARCH_BACKEND=requests`. This switches only the search call, not the
 model backend or the planner's structured synthesis.
 
+To switch research synthesis to HTTP, install the pinned shared dependency
+with `python -m pip install -r requirements-research.txt`, then set
+`RESEARCH_LLM_BACKEND=requests` and select an OpenAI model that supports
+function tools. The default is `langchain`. HTTP synthesis validates the same
+`ResearchSummary` and makes one attempt without automatic fallback. This
+setting is independent of `TAVILY_SEARCH_BACKEND`; planner and critic calls
+still use LangChain. A sibling editable checkout is an alternative to the pin
+for local development.
+
 `TAVILY_API_KEY` is optional. Without it, the agent continues without web
 research and records that limitation in the output.
 
