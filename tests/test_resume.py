@@ -24,6 +24,7 @@ from work_planner.resume import (
 )
 
 GENERATED_AT = "2026-10-25T12:22:40+00:00"
+pytestmark = pytest.mark.usefixtures("clean_planner_cli_environment")
 ANSWERED_AT = "2026-10-31T10:00:00+00:00"
 
 

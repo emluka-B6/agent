@@ -22,6 +22,7 @@ from work_planner.output import build_progress_document, render_markdown
 from work_planner.progress import ProgressReporter
 
 GENERATED_AT = "2026-10-18T10:00:00+00:00"
+pytestmark = pytest.mark.usefixtures("clean_planner_cli_environment")
 
 
 def make_plan() -> ImplementationPlan:
